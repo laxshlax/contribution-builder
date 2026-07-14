@@ -96,7 +96,7 @@ Article title: <input type="text" id="articleTitle" style="width:350px;">
 
 Authors: <input type="number" id="authorCount" value="3" min="1">
 
-<button onclick="setAuthors()">Set Authors</button> <button onclick="addRow()">Add Row</button> <button onclick="clearAll()">Clear All</button>
+<button onclick="setAuthors()">Set Authors</button> <button onclick="clearAll()">Clear All</button>
 
 <hr>
 
@@ -108,7 +108,7 @@ Authors: <input type="number" id="authorCount" value="3" min="1">
 
 <textarea id="authorListBox" rows="2" style="height:2.8em;resize:vertical;"></textarea>
 
-<button onclick="fillAuthorsInitials()">Fill Columns (Initials)</button> <button onclick="fillAuthorsNames()">Fill Columns (Full Names)</button>
+<button onclick="fillAuthorsInitials()">Fill Columns (Initials)</button> <button onclick="fillAuthorsNames()">Fill Columns (Full Names)</button> <label style="margin-left:10px;"><input type="checkbox" id="uniqueInitials"> Automatically distinguish duplicate initials</label>
 
 <div id="duplicateWarning" class="warning"></div>
 
@@ -138,6 +138,7 @@ Authors: <input type="number" id="authorCount" value="3" min="1">
 
 <hr>
 
+<button onclick="addRow()">Add Contribution Row</button><br><br>
 <button onclick="generate()">Generate Outputs</button>
 
 <h3>Narrative Output</h3>
@@ -367,26 +368,56 @@ dup.length?"Duplicate initials: "+dup.join(", "):"";
 
 }
 
+
 function fillAuthorsInitials(){
 
 let names=cleanNames(document.getElementById("authorListBox").value);
+let resolve=document.getElementById("uniqueInitials").checked;
 
-let initials=[];
+function initials(name){
+ return name.trim().split(/\s+/).map(p=>p[0].toUpperCase()+".").join("");
+}
+
+let labels=names.map(initials);
+
+if(resolve){
+ let groups={};
+ labels.forEach((l,i)=>{
+   if(!groups[l]) groups[l]=[];
+   groups[l].push(i);
+ });
+
+ Object.values(groups).forEach(idx=>{
+   if(idx.length<2) return;
+
+   const parsed=idx.map(i=>names[i].trim().split(/\s+/));
+
+   const firstSame=parsed.every(p=>p[0].toLowerCase()===parsed[0][0].toLowerCase());
+
+   idx.forEach((orig,j)=>{
+      const p=parsed[j];
+      if(firstSame){
+         // Same first name -> full last name
+         labels[orig]=p[0]+" "+p[p.length-1];
+      }else{
+         // Different first names -> full first name + surname initial
+         labels[orig]=p[0]+" "+p[p.length-1][0].toUpperCase()+".";
+      }
+   });
+ });
+}
+
 let dup=[];
-
-names.forEach(n=>{
-let init=n.split(/\s+/).map(p=>p[0].toUpperCase()+".").join("");
-if(initials.includes(init)&&!dup.includes(init)) dup.push(init);
-initials.push(init);
+labels.forEach(v=>{
+ if(labels.filter(x=>x===v).length>1 && !dup.includes(v)) dup.push(v);
 });
-
 document.getElementById("duplicateWarning").innerText=
-dup.length?"Duplicate initials: "+dup.join(", "):"";
+dup.length?"Duplicate abbreviations still exist: "+dup.join(", "):"";
 
-document.getElementById("authorCount").value=initials.length;
+document.getElementById("authorCount").value=labels.length;
 setAuthors();
 let header=document.getElementById("authorHeader");
-initials.forEach((i,idx)=>header.cells[idx+1].querySelector("input").value=i);
+labels.forEach((v,i)=>header.cells[i+1].querySelector("input").value=v);
 }
 
 function fillAuthorsNames(){
