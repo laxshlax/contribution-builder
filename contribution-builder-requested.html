@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Contribution Statement Builder</title>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+
+body{
+font-family:Arial;
+margin:30px;
+background:#f5f6fa;
+}
+
+.table-container{
+overflow:auto;
+border:1px solid #ccc;
+background:white;
+max-height:600px;
+}
+
+table{
+border-collapse:collapse;
+min-width:700px;
+}
+
+th,td{
+border:1px solid #ccc;
+padding:5px;
+text-align:center;
+background:white;
+}
+
+thead th{
+position:sticky;
+top:0;
+background:#eee;
+z-index:3;
+}
+
+td:first-child,
+th:first-child{
+position:sticky;
+left:0;
+background:white;
+z-index:2;
+}
+
+thead th:first-child{
+z-index:4;
+}
+
+.rowname input{
+width:260px;
+text-align:left;
+}
+
+#authorHeader input{
+width:120px;
+}
+
+textarea{
+width:100%;
+height:120px;
+margin-top:8px;
+}
+
+button{
+margin:6px 4px;
+padding:6px 12px;
+cursor:pointer;
+}
+
+.warning{
+color:red;
+font-weight:bold;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<h2>Contribution Statement Builder</h2>
+
+<br>
+Article no: <input type="text" id="articleNo" style="width:220px;">
+&nbsp;&nbsp;
+Article title: <input type="text" id="articleTitle" style="width:350px;">
+
+<hr>
+
+Authors: <input type="number" id="authorCount" value="3" min="1">
+
+<button onclick="setAuthors()">Set Authors</button> <button onclick="addRow()">Add Row</button> <button onclick="clearAll()">Clear All</button>
+
+<hr>
+
+<hr>
+
+<div id="initialSection">
+
+<h3>Paste Author List</h3>
+
+<textarea id="authorListBox" rows="2" style="height:2.8em;resize:vertical;"></textarea>
+
+<button onclick="fillAuthorsInitials()">Fill Columns (Initials)</button> <button onclick="fillAuthorsNames()">Fill Columns (Full Names)</button>
+
+<div id="duplicateWarning" class="warning"></div>
+
+</div>
+
+<hr>
+
+<div class="table-container">
+
+<table id="tbl">
+
+<thead>
+<tr id="authorHeader">
+<th>Contribution</th>
+<th><input placeholder="A1"></th>
+<th><input placeholder="A2"></th>
+<th><input placeholder="A3"></th>
+<th></th>
+</tr>
+</thead>
+
+<tbody id="rows"></tbody>
+
+</table>
+
+</div>
+
+<hr>
+
+<button onclick="generate()">Generate Outputs</button>
+
+<h3>Narrative Output</h3>
+<textarea id="outputNarrative"></textarea>
+
+
+
+<br>
+
+<button onclick="exportExcel()">Export Excel</button> <button onclick="exportWord()">Export Word</button>
+
+<script>
+
+const defaults=[
+"Conceptualization",
+"Methodology",
+"Software",
+"Validation",
+"Formal analysis",
+"Investigation",
+"Resources",
+"Data curation",
+"Writing – original draft",
+"Writing – review & editing",
+"Visualization",
+"Supervision",
+"Project administration",
+"Funding acquisition"
+];
+
+function getFileName(){
+
+let no=document.getElementById("articleNo").value.trim();
+let title=document.getElementById("articleTitle").value.trim();
+
+let base="";
+
+if(no){
+base=no;
+}
+else if(title){
+
+title=title.replace(/[\\\/:*?"<>|]/g,"");
+
+let words=title.split(/\s+/);
+
+if(words.length>5){
+words=words.slice(0,5);
+}
+
+base=words.join("_");
+}
+else{
+base="contribution_statement";
+}
+
+return base.replace(/[\\\/:*?"<>|]/g,"").replace(/\s+/g,"_");
+
+}
+
+function toggleInitialGenerator(){}
+
+function togglePaste(){
+document.getElementById("pasteSection").style.display=
+document.getElementById("pasteToggle").checked?"block":"none";
+}
+
+function buildRows(){
+const body=document.getElementById("rows");
+body.innerHTML="";
+defaults.forEach(r=>addRow(r));
+}
+
+function setAuthors(){
+
+const n=parseInt(document.getElementById("authorCount").value);
+const head=document.getElementById("authorHeader");
+
+head.innerHTML="<th>Contribution</th>";
+
+for(let i=1;i<=n;i++){
+head.innerHTML+=`<th><input></th>`;
+}
+
+head.innerHTML+="<th></th>";
+
+buildRows();
+}
+
+function addRow(name=""){
+
+const head=document.getElementById("authorHeader");
+const cols=head.cells.length;
+
+const tr=document.createElement("tr");
+
+let html=`<td class="rowname"><input value="${name}"></td>`;
+
+for(let i=1;i<cols-1;i++){
+html+=`<td><input type="checkbox"></td>`;
+}
+
+html+=`<td><button onclick="this.parentNode.parentNode.remove()">Delete</button></td>`;
+
+tr.innerHTML=html;
+
+document.getElementById("rows").appendChild(tr);
+}
+
+function clearAll(){
+
+document.getElementById("pasteArea").value="";
+document.getElementById("authorListBox").value="";
+document.getElementById("initialResult").value="";
+document.getElementById("outputNarrative").value="";
+
+document.getElementById("articleNo").value="";
+document.getElementById("articleTitle").value="";
+
+setAuthors();
+}
+
+/* Excel import */
+
+document.getElementById("excelFile").addEventListener("change",function(e){
+
+const file=e.target.files[0];
+const reader=new FileReader();
+
+reader.onload=function(evt){
+
+const data=new Uint8Array(evt.target.result);
+const workbook=XLSX.read(data,{type:"array"});
+
+const sheet=XLSX.utils.sheet_to_json(
+workbook.Sheets[workbook.SheetNames[0]],
+{header:1}
+);
+
+populateTable(sheet);
+
+};
+
+reader.readAsArrayBuffer(file);
+
+});
+
+function populateTable(data){
+
+let authors=data[0].slice(1);
+
+document.getElementById("authorCount").value=authors.length;
+
+setAuthors();
+
+let header=document.getElementById("authorHeader");
+
+for(let i=0;i<authors.length;i++){
+header.cells[i+1].querySelector("input").value=authors[i];
+}
+
+const body=document.getElementById("rows");
+body.innerHTML="";
+
+for(let r=1;r<data.length;r++){
+
+addRow(data[r][0]);
+
+let tr=body.lastChild;
+
+for(let c=1;c<data[r].length;c++){
+
+if(data[r][c]){
+tr.cells[c].querySelector("input").checked=true;
+}
+
+}
+
+}
+
+}
+
+/* Paste import */
+
+function importPaste(){
+
+let rows=document.getElementById("pasteArea").value.trim().split(/\n/);
+let data=rows.map(r=>r.split("\t"));
+populateTable(data);
+
+}
+
+/* Author tools */
+
+function normalizeAuthorText(text){
+text=text.replace(/\n+/g," ");
+text=text.replace(/[0-9]/g,"");
+return text;
+}
+
+function cleanNames(text){
+text=normalizeAuthorText(text);
+return text.split(",").map(n=>n.trim()).filter(n=>n);
+}
+
+function generateInitials(){
+
+let names=cleanNames(document.getElementById("authorListBox").value);
+
+let initials=[];
+let dup=[];
+
+names.forEach(n=>{
+
+let init=n.split(/\s+/).map(p=>p[0].toUpperCase()+".").join("");
+
+if(initials.includes(init)&&!dup.includes(init)) dup.push(init);
+
+initials.push(init);
+
+});
+
+document.getElementById("initialResult").value=initials.join("\n");
+
+document.getElementById("duplicateWarning").innerText=
+dup.length?"Duplicate initials: "+dup.join(", "):"";
+
+}
+
+function fillAuthorsInitials(){
+
+let names=cleanNames(document.getElementById("authorListBox").value);
+
+let initials=[];
+let dup=[];
+
+names.forEach(n=>{
+let init=n.split(/\s+/).map(p=>p[0].toUpperCase()+".").join("");
+if(initials.includes(init)&&!dup.includes(init)) dup.push(init);
+initials.push(init);
+});
+
+document.getElementById("duplicateWarning").innerText=
+dup.length?"Duplicate initials: "+dup.join(", "):"";
+
+document.getElementById("authorCount").value=initials.length;
+setAuthors();
+let header=document.getElementById("authorHeader");
+initials.forEach((i,idx)=>header.cells[idx+1].querySelector("input").value=i);
+}
+
+function fillAuthorsNames(){
+
+let names=cleanNames(document.getElementById("authorListBox").value);
+
+document.getElementById("authorCount").value=names.length;
+
+setAuthors();
+
+let header=document.getElementById("authorHeader");
+
+names.forEach((n,idx)=>{
+header.cells[idx+1].querySelector("input").value=n;
+});
+
+}
+
+/* outputs */
+
+function generate(){
+
+const tbl=document.getElementById("tbl");
+const rows=tbl.tBodies[0].rows;
+const head=tbl.tHead.rows[0].cells;
+
+let parts=[];
+let authorMap={};
+
+for(let c=1;c<head.length-1;c++){
+let name=head[c].querySelector("input").value;
+if(name) authorMap[name]=[];
+}
+
+for(let r=0;r<rows.length;r++){
+
+let role=rows[r].cells[0].querySelector("input").value;
+let used=[];
+
+for(let c=1;c<head.length-1;c++){
+
+if(rows[r].cells[c].querySelector("input").checked){
+
+let name=head[c].querySelector("input").value;
+
+used.push(name);
+
+authorMap[name].push(role);
+
+}
+
+}
+
+if(used.length){
+
+let text="";
+
+if(used.length==1) text=used[0];
+else if(used.length==2) text=used[0]+" and "+used[1];
+else text=used.slice(0,-1).join(", ")+", and "+used.slice(-1);
+
+parts.push(role+": "+text);
+
+}
+
+}
+
+let narrative=parts.join("; ");
+
+if(narrative && !narrative.endsWith(".")) narrative+=".";
+
+narrative+=" All authors reviewed and approved the final version of the manuscript.";
+
+document.getElementById("outputNarrative").value=narrative;
+
+let authorOutput="";
+
+for(let a in authorMap){
+if(authorMap[a].length){
+authorOutput+=a+": "+authorMap[a].join(", ")+"\n\n";
+}
+}
+
+
+
+}
+
+/* Excel export */
+
+function exportExcel(){
+
+const tbl=document.getElementById("tbl");
+
+let data=[];
+
+let articleNo=document.getElementById("articleNo").value;
+let articleTitle=document.getElementById("articleTitle").value;
+
+if(articleNo) data.push(["Article no:",articleNo]);
+if(articleTitle) data.push(["Article title:",articleTitle]);
+
+if(articleNo||articleTitle) data.push([]);
+
+for(let r=0;r<tbl.rows.length;r++){
+
+let row=[];
+
+for(let c=0;c<tbl.rows[r].cells.length-1;c++){
+
+let cell=tbl.rows[r].cells[c];
+let val="";
+
+if(cell.querySelector("input")){
+let input=cell.querySelector("input");
+val=input.type==="checkbox"?(input.checked?"✓":""):input.value;
+}
+
+row.push(val);
+
+}
+
+data.push(row);
+
+}
+
+data.push([]);
+data.push(["Narrative Output"]);
+data.push([document.getElementById("outputNarrative").value]);
+data.push([]);
+
+
+const ws=XLSX.utils.aoa_to_sheet(data);
+const wb=XLSX.utils.book_new();
+
+XLSX.utils.book_append_sheet(wb,ws,"Contributions");
+
+XLSX.writeFile(wb,getFileName()+".xlsx");
+
+}
+
+/* Word export */
+
+function exportWord(){
+
+const tbl=document.getElementById("tbl");
+
+let html="<html><body>";
+
+let articleNo=document.getElementById("articleNo").value;
+let articleTitle=document.getElementById("articleTitle").value;
+
+if(articleNo) html+="<p><b>Article no:</b> "+articleNo+"</p>";
+if(articleTitle) html+="<p><b>Article title:</b> "+articleTitle+"</p>";
+
+html+="<h2>Contribution Table</h2>";
+
+html+="<table border='1' style='border-collapse:collapse;'>";
+
+for(let r=0;r<tbl.rows.length;r++){
+
+html+="<tr>";
+
+for(let c=0;c<tbl.rows[r].cells.length-1;c++){
+
+let cell=tbl.rows[r].cells[c];
+let val="";
+
+if(cell.querySelector("input")){
+let input=cell.querySelector("input");
+val=input.type==="checkbox"?(input.checked?"✓":""):input.value;
+}
+
+html+="<td>"+val+"</td>";
+
+}
+
+html+="</tr>";
+
+}
+
+html+="</table>";
+
+html+="<h3>Narrative Output</h3>";
+html+="<p>"+document.getElementById("outputNarrative").value+"</p>";
+
+html+="<h3>Per Author Output</h3>";
+html+="<p>"+document.getElementById("outputAuthor").value.replace(/\n/g,"<br>")+"</p>";
+
+html+="</body></html>";
+
+let blob=new Blob(['\ufeff',html],{type:"application/msword"});
+let link=document.createElement("a");
+
+link.href=URL.createObjectURL(blob);
+link.download=getFileName()+".doc";
+
+link.click();
+
+}
+
+buildRows();
+
+</script>
+
+</body>
+</html>
